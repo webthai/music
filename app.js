@@ -4,7 +4,7 @@
 
 // ---- 1) แก้ค่านี้หลัง deploy Apps Script แล้ว วาง Web App URL ที่นี่ ----
 // เมื่อกำหนดค่าตรงนี้แล้ว ผู้ใช้ทุกเครื่อง/เบราว์เซอร์จะไม่ต้องกรอก URL เอง
-const DEFAULT_SCRIPT_URL = ''; // เช่น 'https://script.google.com/macros/s/AKfycb.../exec'
+const DEFAULT_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyYOEgbeFYJVJyXZRjBgMH6BRGV5A9GuGz1Iy9CCEN8j_2AC3sRxAabfcgKWLDkdA0TGQ/exec'; // เช่น 'https://script.google.com/macros/s/AKfycb.../exec'
 
 const LS_URL_KEY = 'sc_script_url';
 const LS_AUTH_KEY = 'sc_auth';
