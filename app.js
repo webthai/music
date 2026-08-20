@@ -4,10 +4,11 @@
 
 // ---- 1) แก้ค่านี้หลัง deploy Apps Script แล้ว วาง Web App URL ที่นี่ ----
 // เมื่อกำหนดค่าตรงนี้แล้ว ผู้ใช้ทุกเครื่อง/เบราว์เซอร์จะไม่ต้องกรอก URL เอง
-const DEFAULT_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyYOEgbeFYJVJyXZRjBgMH6BRGV5A9GuGz1Iy9CCEN8j_2AC3sRxAabfcgKWLDkdA0TGQ/exec'; // เช่น 'https://script.google.com/macros/s/AKfycb.../exec'
+const DEFAULT_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyYOEgbeFYJVJyXZRjBgMH6BRGV5A9GuGz1Iy9CCEN8j_2AC3sRxAabfcgKWLDkdA0TGQ/exec';
 
 const LS_URL_KEY = 'sc_script_url';
 const LS_AUTH_KEY = 'sc_auth';
+const LS_BOOTSTRAP_KEY = 'sc_bootstrap_cache';
 
 // ---- Global state ----
 const state = {
@@ -130,11 +131,30 @@ async function boot() {
   document.getElementById('loading-shell').classList.add('hidden');
 
   if (state.auth && getScriptUrl()) {
+    // วาดหน้าจอทันทีด้วยข้อมูลล่าสุดที่เคยบันทึกไว้ (ไม่ต้องรอ Apps Script ตอบก่อน)
+    // แล้วค่อยขอข้อมูลสดในพื้นหลังมาแทนที่ — ทำให้เปิดแอปรู้สึกเร็วขึ้นมาก
+    const cachedRaw = localStorage.getItem(LS_BOOTSTRAP_KEY);
+    if (cachedRaw) {
+      try {
+        const cached = JSON.parse(cachedRaw);
+        if (cached && cached.profile && cached.profile.id === state.auth.userId) {
+          state.data = cached;
+          showApp();
+        }
+      } catch (e) {
+        localStorage.removeItem(LS_BOOTSTRAP_KEY);
+      }
+    }
     try {
       await loadBootstrap();
-      showApp();
+      showApp(); // เขียนทับด้วยข้อมูลสด (ถ้าเพิ่งวาดจาก cache ไปแล้ว จะแค่รีเฟรชเนื้อหา)
       return;
     } catch (err) {
+      if (state.data) {
+        // มีข้อมูล cache ให้ใช้งานต่อได้ แค่แจ้งเตือนว่าข้อมูลอาจไม่ล่าสุด
+        toast('อัปเดตข้อมูลล่าสุดไม่ได้ กำลังแสดงข้อมูลที่บันทึกไว้ก่อนหน้า', 'error');
+        return;
+      }
       localStorage.removeItem(LS_AUTH_KEY);
       state.auth = null;
       toast(err.message, 'error');
@@ -146,6 +166,15 @@ async function boot() {
 async function loadBootstrap() {
   const data = await api('bootstrap');
   state.data = data;
+  persistCache();
+}
+
+function persistCache() {
+  try {
+    localStorage.setItem(LS_BOOTSTRAP_KEY, JSON.stringify(state.data));
+  } catch (e) {
+    /* localStorage เต็มหรือถูกปิด — ไม่ใช่ปัญหาร้ายแรง ข้ามไปได้ */
+  }
 }
 
 function showAuth() {
@@ -244,8 +273,76 @@ document.getElementById('register-form').addEventListener('submit', async (e) =>
   }
 });
 
+// ---- Local state patch helpers ----
+// อัปเดต state.data ทันทีจากผลลัพธ์ที่ API ส่งกลับมา แทนการขอข้อมูลทั้งชุดใหม่ (bootstrap)
+// ทำให้ทุกการเพิ่ม/แก้ไข/ลบ ใช้แค่ 1 request แทนที่จะเป็น 2 ครั้ง — เร็วขึ้นเกือบเท่าตัว
+
+function patchAddSong(song) {
+  state.data.songs.unshift(song);
+  persistCache();
+}
+function patchUpdateSong(song) {
+  const i = state.data.songs.findIndex((s) => s.id === song.id);
+  if (i !== -1) state.data.songs[i] = song;
+  persistCache();
+}
+function patchDeleteSong(id) {
+  state.data.songs = state.data.songs.filter((s) => s.id !== id);
+  state.data.playlists.forEach((p) => { p.items = p.items.filter((it) => it.songId !== id); });
+  if (state.data.admin) {
+    state.data.admin.allPlaylists.forEach((p) => { p.items = p.items.filter((it) => it.songId !== id); });
+  }
+  persistCache();
+}
+function patchCreatePlaylist(playlist) {
+  state.data.playlists.push({ ...playlist, items: playlist.items || [] });
+  persistCache();
+}
+function patchRenamePlaylist(id, name) {
+  const p = state.data.playlists.find((pl) => pl.id === id);
+  if (p) p.name = name;
+  persistCache();
+}
+function patchDeletePlaylist(id) {
+  state.data.playlists = state.data.playlists.filter((p) => p.id !== id);
+  if (state.data.admin) {
+    state.data.admin.allPlaylists = state.data.admin.allPlaylists.filter((p) => p.id !== id);
+  }
+  persistCache();
+}
+function patchAddToPlaylist(playlistId, item) {
+  const p = state.data.playlists.find((pl) => pl.id === playlistId);
+  if (p) p.items.push(item);
+  persistCache();
+}
+function patchRemoveFromPlaylist(itemId) {
+  state.data.playlists.forEach((p) => { p.items = p.items.filter((it) => it.id !== itemId); });
+  persistCache();
+}
+function patchMoveItem(playlistId, aId, aPos, bId, bPos) {
+  const p = state.data.playlists.find((pl) => pl.id === playlistId);
+  if (p) {
+    const a = p.items.find((it) => it.id === aId);
+    const b = p.items.find((it) => it.id === bId);
+    if (a) a.position = aPos;
+    if (b) b.position = bPos;
+  }
+  persistCache();
+}
+function patchSetUserRole(userId, role) {
+  const u = state.data.admin.users.find((x) => x.id === userId);
+  if (u) u.role = role;
+  persistCache();
+}
+function patchDeleteUser(userId) {
+  state.data.admin.users = state.data.admin.users.filter((u) => u.id !== userId);
+  state.data.admin.allPlaylists = state.data.admin.allPlaylists.filter((p) => p.ownerId !== userId);
+  persistCache();
+}
+
 function logout() {
   localStorage.removeItem(LS_AUTH_KEY);
+  localStorage.removeItem(LS_BOOTSTRAP_KEY);
   state.auth = null;
   state.data = null;
   pauseAudio();
@@ -534,9 +631,11 @@ function renderAdminView() {
   main.querySelectorAll('[data-toggle-role]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       try {
-        await api('setUserRole', { targetUserId: btn.dataset.toggleRole, role: btn.dataset.role });
+        const targetUserId = btn.dataset.toggleRole;
+        const role = btn.dataset.role;
+        await api('setUserRole', { targetUserId, role });
         toast('อัปเดตสิทธิ์แล้ว');
-        await loadBootstrap();
+        patchSetUserRole(targetUserId, role);
         renderAdminView();
       } catch (err) {
         toast(err.message, 'error');
@@ -547,9 +646,10 @@ function renderAdminView() {
     btn.addEventListener('click', async () => {
       if (!confirm('ลบผู้ใช้นี้และเพลย์ลิสต์ทั้งหมดของเขา?')) return;
       try {
-        await api('deleteUser', { targetUserId: btn.dataset.deleteUser });
+        const targetUserId = btn.dataset.deleteUser;
+        await api('deleteUser', { targetUserId });
         toast('ลบผู้ใช้แล้ว');
-        await loadBootstrap();
+        patchDeleteUser(targetUserId);
         renderAdminView();
       } catch (err) {
         toast(err.message, 'error');
@@ -560,9 +660,10 @@ function renderAdminView() {
     btn.addEventListener('click', async () => {
       if (!confirm('ลบเพลย์ลิสต์นี้?')) return;
       try {
-        await api('deletePlaylist', { id: btn.dataset.adminDeletePlaylist });
+        const id = btn.dataset.adminDeletePlaylist;
+        await api('deletePlaylist', { id });
         toast('ลบเพลย์ลิสต์แล้ว');
-        await loadBootstrap();
+        patchDeletePlaylist(id);
         renderSidebarPlaylists();
         renderAdminView();
       } catch (err) {
@@ -609,10 +710,10 @@ function openAddSongModal() {
     const url = document.getElementById('m-url').value.trim();
     if (!title || !url) { toast('กรอกชื่อเพลงและลิงก์', 'error'); return; }
     try {
-      await api('addSong', { title, artist, url });
+      const song = await api('addSong', { title, artist, url });
       toast('เพิ่มเพลงแล้ว');
       closeModal();
-      await loadBootstrap();
+      patchAddSong(song);
       setView(state.view);
     } catch (err) {
       toast(err.message, 'error');
@@ -637,10 +738,10 @@ function openEditSongModal(songId) {
     const artist = document.getElementById('m-artist').value.trim();
     const url = document.getElementById('m-url').value.trim();
     try {
-      await api('updateSong', { id: songId, title, artist, url });
+      const song = await api('updateSong', { id: songId, title, artist, url });
       toast('บันทึกแล้ว');
       closeModal();
-      await loadBootstrap();
+      patchUpdateSong(song);
       setView(state.view);
     } catch (err) {
       toast(err.message, 'error');
@@ -653,7 +754,7 @@ async function confirmDeleteSong(songId) {
   try {
     await api('deleteSong', { id: songId });
     toast('ลบเพลงแล้ว');
-    await loadBootstrap();
+    patchDeleteSong(songId);
     renderSidebarPlaylists();
     setView(state.view);
   } catch (err) {
@@ -677,7 +778,7 @@ function openCreatePlaylistModal() {
       const playlist = await api('createPlaylist', { name });
       toast('สร้างเพลย์ลิสต์แล้ว');
       closeModal();
-      await loadBootstrap();
+      patchCreatePlaylist(playlist);
       renderSidebarPlaylists();
       setView(`playlist:${playlist.id}`);
     } catch (err) {
@@ -701,7 +802,7 @@ function openRenamePlaylistModal(playlist) {
       await api('renamePlaylist', { id: playlist.id, name });
       toast('บันทึกแล้ว');
       closeModal();
-      await loadBootstrap();
+      patchRenamePlaylist(playlist.id, name);
       renderSidebarPlaylists();
       setView(`playlist:${playlist.id}`);
     } catch (err) {
@@ -715,7 +816,7 @@ async function confirmDeletePlaylist(playlist) {
   try {
     await api('deletePlaylist', { id: playlist.id });
     toast('ลบเพลย์ลิสต์แล้ว');
-    await loadBootstrap();
+    patchDeletePlaylist(playlist.id);
     renderSidebarPlaylists();
     setView('playlists');
   } catch (err) {
@@ -744,11 +845,12 @@ function openAddToPlaylistModal(songId) {
 
   document.querySelectorAll('[data-target-playlist]').forEach((btn) => {
     btn.addEventListener('click', async () => {
+      const playlistId = btn.dataset.targetPlaylist;
       try {
-        await api('addToPlaylist', { playlistId: btn.dataset.targetPlaylist, songId });
+        const item = await api('addToPlaylist', { playlistId, songId });
         toast('เพิ่มเข้าเพลย์ลิสต์แล้ว');
         closeModal();
-        await loadBootstrap();
+        patchAddToPlaylist(playlistId, item);
         renderSidebarPlaylists();
         setView(state.view);
       } catch (err) {
@@ -762,10 +864,11 @@ function openAddToPlaylistModal(songId) {
     if (!name) { toast('กรอกชื่อเพลย์ลิสต์ใหม่', 'error'); return; }
     try {
       const playlist = await api('createPlaylist', { name });
-      await api('addToPlaylist', { playlistId: playlist.id, songId });
+      patchCreatePlaylist(playlist);
+      const item = await api('addToPlaylist', { playlistId: playlist.id, songId });
+      patchAddToPlaylist(playlist.id, item);
       toast('สร้างเพลย์ลิสต์และเพิ่มเพลงแล้ว');
       closeModal();
-      await loadBootstrap();
       renderSidebarPlaylists();
       setView(state.view);
     } catch (err) {
@@ -776,8 +879,10 @@ function openAddToPlaylistModal(songId) {
 
 async function movePlaylistItem(itemId, direction) {
   try {
-    await api('movePlaylistItem', { itemId, direction });
-    await loadBootstrap();
+    const result = await api('movePlaylistItem', { itemId, direction });
+    if (result.moved) {
+      patchMoveItem(result.playlistId, result.a.id, result.a.position, result.b.id, result.b.position);
+    }
     setView(state.view);
   } catch (err) {
     toast(err.message, 'error');
@@ -788,7 +893,7 @@ async function removeFromPlaylist(itemId) {
   try {
     await api('removeFromPlaylist', { itemId });
     toast('นำออกจากเพลย์ลิสต์แล้ว');
-    await loadBootstrap();
+    patchRemoveFromPlaylist(itemId);
     renderSidebarPlaylists();
     setView(state.view);
   } catch (err) {
