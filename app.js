@@ -340,6 +340,53 @@ function patchDeleteUser(userId) {
   persistCache();
 }
 
+function openGuideModal() {
+  openModal('คู่มือ: หาลิงก์เพลงมาลงยังไง', `
+    <p class="view-sub" style="margin-top:-8px;">แอปนี้เล่นจาก "ลิงก์ไฟล์เสียงตรงๆ" เท่านั้น — ไม่ใช่ลิงก์หน้าเว็บของ YouTube/Spotify</p>
+
+    <h3 style="font-family:var(--font-display);font-size:15px;margin:16px 0 6px;">1. เช็คก่อนว่าลิงก์ใช้ได้ไหม</h3>
+    <p style="font-size:13px;color:var(--dust);line-height:1.6;margin:0 0 12px;">
+      เอาลิงก์ไปเปิดในแท็บใหม่ ถ้าเสียง<b style="color:var(--paper);">เล่นทันทีหรือดาวน์โหลดไฟล์</b>โดยไม่มีหน้าเว็บ/ปุ่ม play ของเว็บนั้นโผล่มา แปลว่าใช้ได้
+      ถ้าเจอหน้าเว็บ ปุ่มเล่น หรือต้องล็อกอิน แปลว่าใช้ไม่ได้ ต้องหาลิงก์ไฟล์ตรงจากแหล่งอื่น
+    </p>
+
+    <h3 style="font-family:var(--font-display);font-size:15px;margin:16px 0 6px;">2. แหล่งที่แนะนำ</h3>
+    <div class="modal-list" style="max-height:none;">
+      <div class="modal-list-item" style="flex-direction:column;align-items:flex-start;gap:2px;">
+        <strong>Internet Archive (archive.org)</strong>
+        <span style="color:var(--dust);font-size:12px;">อัปโหลดไฟล์เสียงที่คุณมีสิทธิ์ใช้ได้ฟรี แล้วก๊อบลิงก์ไฟล์ตรงจากหน้ารายละเอียด — ใช้ง่ายและเสถียรที่สุด</span>
+      </div>
+      <div class="modal-list-item" style="flex-direction:column;align-items:flex-start;gap:2px;">
+        <strong>Google Drive</strong>
+        <span style="color:var(--dust);font-size:12px;">แชร์ไฟล์แบบ "ทุกคนที่มีลิงก์" แล้วแปลงเป็นลิงก์ดาวน์โหลดตรงก่อนนำมาใส่ (ลิงก์แชร์ปกติใช้เล่นตรงไม่ได้)</span>
+      </div>
+      <div class="modal-list-item" style="flex-direction:column;align-items:flex-start;gap:2px;">
+        <strong>Dropbox</strong>
+        <span style="color:var(--dust);font-size:12px;">แชร์ไฟล์แล้วเปลี่ยนท้ายลิงก์จาก <code>?dl=0</code> เป็น <code>?dl=1</code></span>
+      </div>
+      <div class="modal-list-item" style="flex-direction:column;align-items:flex-start;gap:2px;">
+        <strong>เพลงลิขสิทธิ์เปิด (Creative Commons)</strong>
+        <span style="color:var(--dust);font-size:12px;">เช่น Free Music Archive, ccMixter, YouTube Audio Library — มีไฟล์ให้ดาวน์โหลดถูกต้องตามกฎหมาย</span>
+      </div>
+    </div>
+
+    <h3 style="font-family:var(--font-display);font-size:15px;margin:16px 0 6px;">3. ขั้นตอนลงเพลงในแอป</h3>
+    <ol style="font-size:13px;color:var(--dust);line-height:1.8;margin:0 0 4px;padding-left:18px;">
+      <li>ไปที่ <b style="color:var(--paper);">คลังเพลงรวม</b> → กด <b style="color:var(--paper);">➕ เพิ่มเพลง</b></li>
+      <li>กรอกชื่อเพลง / ศิลปิน / วางลิงก์ไฟล์เสียงที่ได้จากขั้นตอนที่ 2</li>
+      <li>กดเพิ่มเพลง แล้วกด ➕ ที่แถวเพลงเพื่อใส่เข้าเพลย์ลิสต์ของคุณ</li>
+    </ol>
+
+    <p style="font-size:12px;color:var(--dust);margin-top:14px;border-top:1px dashed var(--line);padding-top:12px;">
+      ⚠️ ใช้เฉพาะไฟล์เสียงที่คุณมีสิทธิ์ใช้งาน/เผยแพร่ได้จริงเท่านั้น (เพลงที่แต่งเอง หรือไฟล์ที่อนุญาตให้ใช้ฟรี) เพื่อไม่ให้ผิดลิขสิทธิ์
+    </p>
+
+    <div class="modal-actions">
+      <button class="btn btn-primary" onclick="closeModal()">เข้าใจแล้ว</button>
+    </div>
+  `);
+}
+
 function logout() {
   localStorage.removeItem(LS_AUTH_KEY);
   localStorage.removeItem(LS_BOOTSTRAP_KEY);
@@ -374,7 +421,7 @@ function renderSidebarPlaylists() {
 }
 
 document.querySelectorAll('.sidebar [data-view], .sidebar [data-action]').forEach(bindNavHandler);
-document.querySelectorAll('#mobile-nav [data-view]').forEach(bindNavHandler);
+document.querySelectorAll('#mobile-nav [data-view], #mobile-nav [data-action]').forEach(bindNavHandler);
 document.getElementById('sidebar-playlists').addEventListener('click', (e) => {
   const btn = e.target.closest('[data-view]');
   if (btn) setView(btn.dataset.view);
@@ -383,8 +430,10 @@ document.getElementById('sidebar-playlists').addEventListener('click', (e) => {
 function bindNavHandler(el) {
   el.addEventListener('click', () => {
     if (el.dataset.action === 'new-playlist') { openCreatePlaylistModal(); return; }
+    if (el.dataset.action === 'guide' || el.dataset.action === 'guide-mobile') { openGuideModal(); return; }
+    if (el.dataset.action === 'logout-mobile') return; // handled by its own listener
     if (el.dataset.view === 'playlists') { setView('playlists'); return; }
-    setView(el.dataset.view);
+    if (el.dataset.view) setView(el.dataset.view);
   });
 }
 
